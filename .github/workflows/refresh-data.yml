@@ -1,0 +1,41 @@
+# After each TOTO draw (Mondays and Thursdays, 6.30pm Singapore time), adds the new results
+# to data/draws.json from Singapore Pools' public results pages, then republishes the site.
+# Run it by hand from the Actions tab.
+name: Refresh results
+
+on:
+  schedule:
+    - cron: "17 13 * * 1,4" # Mondays and Thursdays 9.17pm Singapore time
+    - cron: "17 1 * * 2,5"  # and again the next morning, in case the results were late
+  workflow_dispatch:
+
+permissions:
+  contents: write # to commit the new results
+  actions: write  # to start the Pages deploy afterwards
+
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        # Node comes preinstalled on GitHub's Ubuntu runners
+
+      - name: Add new draws
+        run: node tools/update-draws.mjs data/draws.json
+
+      - name: Save and publish if anything changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add data/
+          if git diff --cached --quiet; then echo "No changes."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Add new TOTO results"
+          git push
+          # pushes made by this workflow don't start other workflows on their own, so start the deploy
+          gh workflow run pages.yml --ref main
